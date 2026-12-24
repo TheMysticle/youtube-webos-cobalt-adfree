@@ -1,15 +1,50 @@
+import { rememberChannel } from './sponsorblock-policy.mjs';
+import { installDeArrowPreload } from './dearrow-preload.js';
 import { configRead } from './config.js';
+import { applyNonDolbyGain, NON_DOLBY_GAIN_KEY } from './non-dolby-gain.mjs';
+import { installPlaybackSpeedCapabilities } from './playback-speed-capabilities.mjs';
+import {
+  DISABLE_AV1_CONFIG_KEY,
+  installAv1Capabilities
+} from './av1-capabilities.mjs';
+import {
+  MUTE_STARTUP_SOUND_CONFIG_KEY,
+  installStartupSoundBlocker,
+  readStoredMuteStartupSound
+} from './startup-sound-blocker.mjs';
+import { installDeepLinkHook } from './deep-link-hook.mjs';
+import { stripYouTubeAds, stripAdditionalYouTubeAds } from './ad-response-filter.mjs';
+import { stripSponsoredQrCodePopups } from './sponsored-qr-code-block.mjs';
+import {
+  HIDE_ENDSCREEN_CARDS_CONFIG_KEY,
+  stripEndscreenCards
+} from './endscreen-cards-block.mjs';
 import {
   isBrowseResponse,
   isGuideResponse,
   stripShortsFromBrowseResponse
 } from './shorts-response-filter.mjs';
 
+applyNonDolbyGain(window, configRead(NON_DOLBY_GAIN_KEY));
+installPlaybackSpeedCapabilities(window);
+installAv1Capabilities(window, () =>
+  Boolean(configRead(DISABLE_AV1_CONFIG_KEY))
+);
+installStartupSoundBlocker(window, () => {
+  const stored = readStoredMuteStartupSound(window);
+  if (typeof stored === 'boolean') {
+    return stored;
+  }
+  return Boolean(configRead(MUTE_STARTUP_SOUND_CONFIG_KEY));
+});
+installDeepLinkHook(window);
+installDeArrowPreload();
+
 if (!window.__ytafPreloadExecuted) {
   window.__ytafPreloadExecuted = true;
 
-  if (!window.__ytafShortsResponseFilterInstalled) {
-    window.__ytafShortsResponseFilterInstalled = true;
+  if (!window.__ytafResponseFilterInstalled) {
+    window.__ytafResponseFilterInstalled = true;
 
     const descriptor = Object.getOwnPropertyDescriptor(JSON, 'parse');
     const nativeParse = JSON.parse;
@@ -171,8 +206,12 @@ if (!window.__ytafPreloadExecuted) {
         return 'parse-error';
       }
 
-      if (!Boolean(configRead('enableShorts'))) {
+      if (!configRead('enableShorts')) {
         stripShortsFromBrowseResponse(guideResponse);
+      }
+      if (configRead('enableAdBlock')) {
+        stripAdditionalYouTubeAds(guideResponse);
+        stripYouTubeAds(guideResponse);
       }
 
       try {
@@ -210,18 +249,42 @@ if (!window.__ytafPreloadExecuted) {
         const value = downstreamParse.apply(this, arguments);
         const guideResponse = isGuideResponse(value);
 
+        rememberChannel(window, value);
+
         if (guideResponse) {
           captureGuideResponse(value);
         }
 
         if (
-          !Boolean(configRead('enableShorts')) &&
+          !configRead('enableShorts') &&
           (isBrowseResponse(value) || guideResponse) &&
           stripShortsFromBrowseResponse(value)
         ) {
           console.log('[ytaf preload] Shorts blocker removed response entries');
         }
 
+        if (configRead('enableAdBlock')) {
+          // Remove full ad entries first, before removing ad-specific properties.
+          const strippedEntries = stripAdditionalYouTubeAds(value);
+          const strippedFields = stripYouTubeAds(value);
+          if (strippedFields || strippedEntries) {
+            console.log('[ytaf preload] Removed YouTube ads');
+          }
+        }
+        if (configRead('enableSponsoredQrCodeBlock')) {
+          stripSponsoredQrCodePopups(value);
+        }
+        if (
+          Boolean(configRead(HIDE_ENDSCREEN_CARDS_CONFIG_KEY)) &&
+          stripEndscreenCards(value)
+        ) {
+          console.log('[ytaf preload] Removed endscreen cards');
+        }
+
+        if (typeof window.__ytafDeArrowResponse === 'function' && configRead('enableDeArrow')) {
+          try { window.__ytafDeArrowResponse(value); }
+          catch (error) { console.warn('[DeArrow] response processing failed', error); }
+        }
         return value;
       } finally {
         parsing = false;

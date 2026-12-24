@@ -19,13 +19,17 @@ dav1d_api_patch="$repo_root/cobalt-platform/cobalt-23.lts.6-webos-dav1d-api.patc
 starfish_patch="$repo_root/cobalt-platform/cobalt-23.lts.6-webos-starfish.patch"
 shared_av_patch="$repo_root/cobalt-platform/cobalt-23.lts.6-webos-shared-av.patch"
 hardware_video_capabilities_patch="$repo_root/cobalt-platform/cobalt-23.lts.6-webos-hardware-video-capabilities.patch"
+bundled_aac_patch="$repo_root/cobalt-platform/cobalt-23.lts.6-webos-bundled-aac.patch"
 pulse_soname_patch="$repo_root/cobalt-platform/cobalt-23.lts.6-webos-pulse-soname.patch"
 pulse_tuning_patch="$repo_root/cobalt-platform/cobalt-23.lts.6-webos-pulse-tuning.patch"
 external_video_seek_patch="$repo_root/cobalt-platform/cobalt-23.lts.6-webos-external-video-seek.patch"
 external_video_controls_patch="$repo_root/cobalt-platform/cobalt-23.lts.6-webos-external-video-controls.patch"
 external_video_preroll_sync_patch="$repo_root/cobalt-platform/cobalt-23.lts.6-webos-external-video-preroll-sync.patch"
+external_video_repeated_seek_patch="$repo_root/cobalt-platform/cobalt-23.lts.6-webos-external-video-repeated-seek.patch"
 lifecycle_patch="$repo_root/cobalt-platform/cobalt-23.lts.6-webos-lifecycle.patch"
 demuxer_stop_race_patch="$repo_root/cobalt-platform/cobalt-23.lts.6-demuxer-stop-race.patch"
+video_config_overlap_patch="$repo_root/cobalt-platform/cobalt-23.lts.6-webos-video-config-overlap.patch"
+microphone_patch="$repo_root/cobalt-platform/cobalt-23.lts.6-webos-microphone.patch"
 
 if ! git -C "$cobalt_root" rev-parse --is-inside-work-tree >/dev/null 2>&1 ||
    [[ ! -f "$platforms_file" ]]; then
@@ -42,6 +46,11 @@ mkdir -p "$platform_target"
 # Compare file contents so repeated installs do not touch every platform header
 # and force Ninja to rebuild almost the entire dependency graph.
 rsync -ac "$overlay/" "$platform_target/"
+
+# Linux shared provides SbSystemGetPath for this port. Keep that implementation
+# and only replace its font paths with the paths used by stock LG Cobalt.
+python3 "$repo_root/scripts/patch-webos-system-font-paths.py" "$cobalt_root"
+python3 "$repo_root/scripts/patch-webos-background-audio-renderer.py" "$cobalt_root"
 
 if ! grep -q "'webos-arm': 'starboard/webos/arm'" "$platforms_file"; then
   git -C "$cobalt_root" apply --check "$registration_patch"
@@ -122,6 +131,12 @@ if ! grep -q "TV's Starfish hardware pipeline" \
   git -C "$cobalt_root" apply "$hardware_video_capabilities_patch"
 fi
 
+if ! grep -Fq '$ORIGIN/lib/libfdk-aac.so' \
+  "$cobalt_root/starboard/shared/libfdkaac/libfdkaac_library_loader.cc"; then
+  git -C "$cobalt_root" apply --check "$bundled_aac_patch"
+  git -C "$cobalt_root" apply "$bundled_aac_patch"
+fi
+
 if ! grep -q 'kPulseLibraryName.*libpulse.so.0' \
   "$cobalt_root/starboard/shared/pulse/pulse_dynamic_load_dispatcher.cc"; then
   git -C "$cobalt_root" apply --check "$pulse_soname_patch"
@@ -146,6 +161,12 @@ if ! grep -q 'virtual void SetPlaybackRate' \
   git -C "$cobalt_root" apply "$external_video_controls_patch"
 fi
 
+if ! grep -q 'first_input_written_ || decoder_->NeedsResetOnEverySeek()' \
+  "$cobalt_root/starboard/shared/starboard/player/filter/video_renderer_internal_impl.cc"; then
+  git -C "$cobalt_root" apply --check "$external_video_repeated_seek_patch"
+  git -C "$cobalt_root" apply "$external_video_repeated_seek_patch"
+fi
+
 if ! grep -q 'Hold an external video pipeline at its preroll target' \
   "$cobalt_root/starboard/shared/starboard/player/filter/filter_based_player_worker_handler.cc"; then
   git -C "$cobalt_root" apply --check "$external_video_preroll_sync_patch"
@@ -162,6 +183,57 @@ if ! grep -q 'Ignore that stale callback before dereferencing its stream' \
   "$cobalt_root/cobalt/media/base/sbplayer_pipeline.cc"; then
   git -C "$cobalt_root" apply --check "$demuxer_stop_race_patch"
   git -C "$cobalt_root" apply "$demuxer_stop_race_patch"
+fi
+
+if ! grep -q 'An adaptive config change can replace the exhausted GOP' \
+  "$cobalt_root/third_party/chromium/media/filters/source_buffer_stream.cc"; then
+  git -C "$cobalt_root" apply --check "$video_config_overlap_patch"
+  git -C "$cobalt_root" apply "$video_config_overlap_patch"
+fi
+
+if ! grep -q 'LG voiceconductor supplies microphone' \
+  "$cobalt_root/starboard/linux/shared/BUILD.gn"; then
+  git -C "$cobalt_root" apply --check "$microphone_patch"
+  git -C "$cobalt_root" apply "$microphone_patch"
+fi
+
+platform_error_patch="$repo_root/cobalt-platform/cobalt-23.lts.6-webos-platform-error.patch"
+if ! grep -q 'webOS retries connection errors asynchronously' \
+  "$cobalt_root/starboard/linux/shared/BUILD.gn"; then
+  git -C "$cobalt_root" apply --check "$platform_error_patch"
+  git -C "$cobalt_root" apply "$platform_error_patch"
+fi
+
+storage_home_patch="$repo_root/cobalt-platform/cobalt-23.lts.6-webos-storage-home.patch"
+if ! grep -q 'webOS supplies a storage home' \
+  "$cobalt_root/starboard/linux/shared/BUILD.gn"; then
+  git -C "$cobalt_root" apply --check "$storage_home_patch"
+  git -C "$cobalt_root" apply "$storage_home_patch"
+fi
+
+system_identity_patch="$repo_root/cobalt-platform/cobalt-23.lts.6-webos-system-identity.patch"
+if ! grep -q 'webOS supplies TV device type' \
+  "$cobalt_root/starboard/linux/shared/BUILD.gn"; then
+  git -C "$cobalt_root" apply --check "$system_identity_patch"
+  git -C "$cobalt_root" apply "$system_identity_patch"
+fi
+
+webos4_av1_gate_patch="$repo_root/cobalt-platform/cobalt-23.lts.6-webos4-av1-gate.patch"
+if ! grep -q 'WebOsMajorVersion' "$cobalt_root/starboard/linux/shared/media_is_video_supported.cc"; then
+  git -C "$cobalt_root" apply --check "$webos4_av1_gate_patch"
+  git -C "$cobalt_root" apply "$webos4_av1_gate_patch"
+fi
+
+signal_thread_join_patch="$repo_root/cobalt-platform/cobalt-23.lts.6-webos-signal-thread-join.patch"
+if ! grep -q '~SignalHandlerThread' "$cobalt_root/starboard/shared/signal/suspend_signals.cc"; then
+  git -C "$cobalt_root" apply --check "$signal_thread_join_patch"
+  git -C "$cobalt_root" apply "$signal_thread_join_patch"
+fi
+
+log_stderr_patch="$repo_root/cobalt-platform/cobalt-23.lts.6-webos-log-stderr.patch"
+if ! grep -q 'routes all Starboard log levels to stderr' "$cobalt_root/starboard/linux/shared/BUILD.gn"; then
+  git -C "$cobalt_root" apply --check "$log_stderr_patch"
+  git -C "$cobalt_root" apply "$log_stderr_patch"
 fi
 
 echo "Installed webos-arm Starboard platform into: $platform_target"

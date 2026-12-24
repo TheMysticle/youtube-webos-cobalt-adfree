@@ -36,7 +36,18 @@ function add(name, label, checked = false, callback = null, options = {}) {
 
   const divabel = document.createElement('div');
   divabel.classList.add('desc');
-  divabel.textContent = label;
+  if (options.hint) {
+    const labelText = document.createElement('div');
+    labelText.classList.add('ytaf-desc-title');
+    labelText.textContent = label;
+    const hintText = document.createElement('div');
+    hintText.classList.add('ytaf-desc-hint');
+    hintText.textContent = options.hint;
+    divabel.appendChild(labelText);
+    divabel.appendChild(hintText);
+  } else {
+    divabel.textContent = label;
+  }
 
   wrapper.appendChild(checkboxSliderDiv);
   wrapper.appendChild(divabel);
@@ -60,10 +71,6 @@ function add(name, label, checked = false, callback = null, options = {}) {
     }
   };
 
-  const cb = (evt) => {
-    const newState = toggleCheck(name);
-  };
-
   wrapper.addEventListener(
     'click',
     (evt) => {
@@ -73,7 +80,8 @@ function add(name, label, checked = false, callback = null, options = {}) {
         evt.stopPropagation();
         return;
       }
-      cb(evt);
+      if (typeof checkboxSliderDiv.focus === 'function') checkboxSliderDiv.focus();
+      toggleCheck(name);
     },
     true
   );
@@ -152,12 +160,24 @@ function remove(name) {
   sliceDiv.removeEventListener('click', callbacks[sliceDiv.tabIndex]);
 }
 
+function setChecked(name, checked) {
+  if (!name) return;
+  const sliceDiv = document.querySelector('#' + name);
+  if (!sliceDiv) return;
+  if (checked) {
+    sliceDiv.setAttribute('checked', 'checked');
+  } else {
+    sliceDiv.removeAttribute('checked');
+  }
+}
+
 export const checkboxTools = {
   add: add,
   isChecked: isChecked,
   toggleCheck: toggleCheck,
   check: check,
   uncheck: uncheck,
+  setChecked: setChecked,
   setCallback: setCallback,
   remove: remove
 };

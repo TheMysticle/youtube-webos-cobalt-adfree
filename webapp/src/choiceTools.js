@@ -48,11 +48,11 @@ function add(name, label, value, options, callback = null) {
     'click',
     (event) => {
       if (Number(wrapper.dataset.ytafIgnoreClickUntil || 0) > Date.now()) {
-        delete wrapper.dataset.ytafIgnoreClickUntil;
         event.preventDefault();
         event.stopPropagation();
         return;
       }
+      if (typeof control.focus === 'function') control.focus();
       cycle(name);
     },
     true
@@ -64,4 +64,13 @@ function add(name, label, value, options, callback = null) {
   return wrapper;
 }
 
-export const choiceTools = { add, cycle };
+// Update a mounted choice without invoking its callback (paired settings).
+function set(name, value) {
+  const control = document.querySelector('#' + name);
+  const entry = choices[name];
+  if (!control || !entry || !entry.options.some(option => option.value === value)) return;
+  entry.value = value;
+  render(control);
+}
+
+export const choiceTools = { add, cycle, set };

@@ -14,7 +14,15 @@ import { userScriptStartAdBlock } from './adblock.js';
 import { userScriptStartShortsBlockUI } from './shorts-block.js';
 import { userScriptStartSponsorBlock } from './sponsorblock.js';
 import { userScriptStartReturnYouTubeDislike } from './returnyoutubedislike.js';
+import { installDeArrow } from './dearrow.js';
 import { resetAutoLogin } from './auto-login.js';
+import { installQualityPreference } from './quality-preference.mjs';
+import { installAutoSubtitles } from './auto-subtitles.mjs';
+import { createAutoSubtitleAccess } from './subtitle-shortcut.js';
+import { userScriptStartOledBlackTheme } from './oled-black-theme.js';
+import { userScriptStartEndscreenCards } from './endscreen-cards.js';
+import { userScriptStartOnScreenClock } from './on-screen-clock.js';
+import { userScriptStartVisualizerAutoStart } from './visualizer-auto-start.js';
 
 console.info('[ytaf] adblock-main.js LOADED, all imports successful');
 
@@ -106,8 +114,22 @@ export async function startUserScript() {
 
   try {
     userScriptStartUI();
+    installDeArrow();
     userScriptStartShortsBlockUI();
     userScriptStartSponsoredQrCodeUI();
+    userScriptStartOledBlackTheme();
+    userScriptStartEndscreenCards();
+    userScriptStartOnScreenClock();
+    userScriptStartVisualizerAutoStart();
+    if (
+      installQualityPreference(window, () =>
+        configRead('qualityPreference')
+      )
+    ) {
+      console.info('[ytaf] quality preference controller installed');
+    }
+    installAutoSubtitles(window, () => configRead('enableAutoSubtitles'),
+      createAutoSubtitleAccess(document));
     startDebugOverlay();
     console.info('[ytaf] UI started');
   } catch (err) {
@@ -116,7 +138,7 @@ export async function startUserScript() {
 
   try {
     startOptionalHook('enableAdBlock', userScriptStartAdBlock);
-    startOptionalHook('enableSponsorBlock', userScriptStartSponsorBlock);
+    userScriptStartSponsorBlock();
     startOptionalHook('enableReturnYouTubeDislike', userScriptStartReturnYouTubeDislike);
     console.info('[ytaf] All hooks loaded successfully');
   } catch (err) {

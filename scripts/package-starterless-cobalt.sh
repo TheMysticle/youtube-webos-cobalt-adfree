@@ -26,6 +26,19 @@ if [[ ! -f "$runtime_dir/libstdc++.so.6" || ! -f "$runtime_dir/libgcc_s.so.1" ]]
   exit 4
 fi
 
+# New runtimes load their private AAC dependency before firmware libraries.
+# Earlier artifacts without this hook retain the original packaging inputs.
+bundled_aac=0
+if grep -aFq '$ORIGIN/lib/libfdk-aac.so' "$build_dir/cobalt"; then
+  bundled_aac=1
+  for asset in lib/libfdk-aac.so lib/fdk-aac-build.txt content/licenses/fdk-aac.txt; do
+    if [[ ! -s "$build_dir/$asset" ]]; then
+      echo "Missing bundled AAC runtime asset: $build_dir/$asset" >&2
+      exit 4
+    fi
+  done
+fi
+
 # Never package a starterless binary from before the early-preload integration.
 # Gold builds compile non-fatal LOG() strings out, so verify the runtime path
 # that ReadYtafPreloadScript() must retain in the binary instead.
@@ -58,6 +71,29 @@ cp "$repo_root/starterless-cobalt/appinfo.json" "$package_root/appinfo.json"
 cp "$build_dir/cobalt" "$package_root/cobalt"
 cp -R "$build_dir/content" "$package_root/content"
 
+# Keep upstream notices and add repository/native/SDL/GCC license texts.
+# cp -R merges into content/licenses without deleting Cobalt/FDK notices.
+license_dir="$repo_root/LICENSES"
+for notice in README.md NOTICE.txt GPL-3.0.txt BSD-3-Clause.txt BSD-3-Clause-Cobalt.txt Zlib-SDL.txt GCC-exception-3.1.txt; do
+  if [[ ! -s "$license_dir/$notice" ]]; then
+    echo "Missing required license notice: $license_dir/$notice" >&2
+    exit 4
+  fi
+done
+mkdir -p "$package_root/content/licenses"
+cp -R "$license_dir/." "$package_root/content/licenses/"
+
+
+# Cobalt's bundled package contains only the stock-style Roboto/symbol subset.
+# Language, CJK and emoji fallback metadata points at webOS /usr/share/fonts.
+system_fonts_source="$repo_root/cobalt-platform/webos/system_fonts/fonts.xml"
+if [[ ! -s "$system_fonts_source" ]]; then
+  echo "Missing webOS system font configuration: $system_fonts_source" >&2
+  exit 5
+fi
+mkdir -p "$package_root/content/system_fonts"
+cp -p "$system_fonts_source" "$package_root/content/system_fonts/fonts.xml"
+
 # Always overlay the selected web assets at packaging time. For artifact-based
 # packaging WEBAPP_OUTPUT_DIR may point at the runtime artifact itself, which
 # keeps the IPK byte-for-byte aligned with the tested Cobalt content bundle.
@@ -86,11 +122,27 @@ fi
 mkdir -p "$package_root/lib"
 cp "$runtime_dir/libstdc++.so.6" "$package_root/lib/libstdc++.so.6"
 cp "$runtime_dir/libgcc_s.so.1" "$package_root/lib/libgcc_s.so.1"
-cp "$repo_root/assets/icon.png" "$package_root/icon.png"
-cp "$repo_root/assets/largeIcon.png" "$package_root/largeIcon.png"
+if [[ -f "$runtime_dir/libatomic.so.1" ]]; then
+  cp "$runtime_dir/libatomic.so.1" "$package_root/lib/libatomic.so.1"
+fi
+if [[ "$bundled_aac" == 1 ]]; then
+  cp "$build_dir/lib/libfdk-aac.so" "$package_root/lib/libfdk-aac.so"
+  cp "$build_dir/lib/fdk-aac-build.txt" "$package_root/lib/fdk-aac-build.txt"
+fi
+for icon in icon.png mediumLargeIcon.png largeIcon.png extraLargeIcon.png; do
+  cp "$repo_root/assets/$icon" "$package_root/$icon"
+done
 chmod +x "$package_root/cobalt"
+# Canonical writable Cobalt storage home for rooted and Developer Mode apps.
+# Packaged as root:5000 0775; legacy APPDIR savegames are migrated at launch.
+mkdir -p "$package_root/storage"
+printf '%s\n' "Cobalt storage (cookies, sign-in) for all installations." \
+  > "$package_root/storage/README.txt"
 
 # Final guard on the exact package tree, not only the source/output directories.
+# Missing system font metadata makes Cobalt abort during Skia initialization.
+test -s "$package_root/content/system_fonts/fonts.xml"
+cmp -s "$system_fonts_source" "$package_root/content/system_fonts/fonts.xml"
 test -s "$adblock_target/adblockPreload.js"
 grep -Fq '__shorts' "$adblock_target/adblockMain.js"
 grep -Fq '__ytafPreloadExecuted' "$adblock_target/adblockPreload.js"
